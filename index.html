@@ -231,6 +231,18 @@ async function renderDealView(id) {
   document.getElementById('app').innerHTML = html;
 }
 
+// Sign-in. The page keeps the deal it was opened on: it waits here, checks every two seconds
+// whether the sign-in is done, and then loads the same deal. It no longer trusts the small
+// window's "closed" flag, which reads as closed the moment that window reaches the login page.
+let signInTimer = null;
+async function isSignedIn() {
+  // Any JSON answer from the Worker, even an error, means the sign-in let the request through.
+  try {
+    const res = await fetch(`${WORKER}?action=whoami`, { credentials: 'include' });
+    if (res.redirected) return false;
+    return (res.headers.get('content-type') || '').includes('json');
+  } catch (e) { return false; }
+}
 function renderSignIn(retry) {
   document.getElementById('app').innerHTML = `
     <div class="card" style="max-width:420px;margin:0 auto">
@@ -239,13 +251,24 @@ function renderSignIn(retry) {
         Sign in with your <b>@truckersauthority.com</b> account to use this tool.
       </p>
       <button class="btn btn-primary" id="signin">Sign in via Cloudflare</button>
-      <p class="hint" style="margin-top:14px">After signing in the tab will close and you'll return here automatically.</p>
+      <p class="hint" style="margin-top:14px">After you sign in, the small window closes and this page loads your deal.</p>
     </div>`;
+  let popup = null;
+  let busy = false;
+  clearInterval(signInTimer);
+  signInTimer = setInterval(async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      if (await isSignedIn()) {
+        clearInterval(signInTimer); signInTimer = null;
+        try { if (popup) popup.close(); } catch (e) {}
+        if (typeof retry === 'function') retry(); else location.reload();
+      }
+    } finally { busy = false; }
+  }, 2000);
   document.getElementById('signin').onclick = () => {
-    const w = window.open(WORKER, 'tasignin', 'width=520,height=640');
-    const t = setInterval(() => {
-      if (!w || w.closed) { clearInterval(t); if (typeof retry === 'function') retry(); else location.reload(); }
-    }, 500);
+    popup = window.open(`${WORKER}?action=signed_in`, 'tasignin', 'width=520,height=640');
   };
 }
 
