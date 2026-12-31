@@ -204,7 +204,7 @@ async function fetchDA(id) {
 // Sending status for a deal. Answers { send_enabled, test_mode, agent, requests }.
 // A Worker that cannot send yet answers with an error, and the page then shows no
 // Send button and works as a fill-and-download tool only.
-const NO_SEND = { send_enabled: false, test_mode: false, agent: null, requests: [] };
+const NO_SEND = { send_enabled: false, test_mode: false, follow_up: false, agent: null, requests: [] };
 async function fetchMvrStatus(deal) {
   if (!deal || deal._source === 'da' || !deal.id) return NO_SEND;
   try {
@@ -212,6 +212,7 @@ async function fetchMvrStatus(deal) {
     return {
       send_enabled: s.send_enabled === true,
       test_mode:    s.test_mode !== false,
+      follow_up:    s.follow_up === true,   // reminders and the alert to Val are switched on in the Worker
       agent:        s.agent || null,
       requests:     Array.isArray(s.requests) ? s.requests : []
     };
@@ -784,7 +785,7 @@ function renderReview(drv, keep) {
       <div class="section-label sec">Preview</div>
       <iframe id="preview" title="Filled form preview"></iframe>
       <p class="hint">${S.canSend
-        ? 'This is exactly what the driver will see. The signature and date boxes are added when you send.'
+        ? 'This is the form the driver will sign, with these values printed on it. Zoho Sign adds the signature and date boxes.'
         : 'This is the form as it will download. The signature and date lines are left blank for the driver.'}</p>
 
       <div id="problems"></div>
@@ -932,7 +933,7 @@ function renderConfirm(S) {
         <div>Text: <b>${texting ? esc(formatPhone(frozen.sendTo.mobile)) : 'not sending a text'}</b></div>
         <div>For: <b>${esc(frozen.company.name)}</b></div>
       </div>
-      <p class="lead">The driver gets a link from Zoho Sign and signs on their phone. Val is told when it is signed.</p>
+      <p class="lead">The driver gets a link from Zoho Sign and signs on their phone. ${CTX.status.follow_up ? 'Val is told when it is signed.' : 'Reminders and the alert to Val are not switched on yet, so check this deal to see when it is signed.'}</p>
       <div class="btn-row">
         <button class="btn btn-success" id="now">Send now</button>
         <button class="btn btn-ghost" id="back">Go back</button>
@@ -954,8 +955,7 @@ function renderConfirm(S) {
       driver:  Object.assign({}, frozen.form, { dob: isoDate(frozen.form.dob), mobile: phoneDigits(frozen.form.mobile) }),
       company: frozen.company,
       send_to: { email: frozen.sendTo.email, mobile: phoneDigits(frozen.sendTo.mobile), text: texting },
-      save:    S.saveNow ? S.changes.map(c => c.key) : [],
-      pdf:     toBase64(bytes)
+      save:    S.saveNow ? S.changes.map(c => c.key) : []
     };
     let res;
     try {
@@ -989,12 +989,6 @@ function renderConfirm(S) {
   $('now').onclick = send;
   window.scrollTo(0, 0);
 }
-function toBase64(bytes) {
-  let bin = '';
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
-  return btoa(bin);
-}
 
 // SCREEN 4: sent
 function copyMessage(frozen) {
@@ -1011,7 +1005,10 @@ function renderSent(S, frozen, data, bytes) {
   lines.push(`Email sent to ${esc(emailed)}.${texted ? ` Text sent to ${esc(texted)}.` : ''}`);
   if (data.test_mode) lines.push(`Test mode: the link went to Oscar. Nothing went to ${esc(frozen.sendTo.email)}.`);
   if (frozen.sendTo.text && !texted) lines.push(`<span class="bad">The email went out, but the text did not. ${esc(data.text_error || 'Zoho Sign is out of text credits.')}</span>`);
-  lines.push('Reminders go out in 1 hour, in 4 hours and tomorrow morning if it is not signed. Val gets the signed copy as soon as the driver signs.');
+  if (data.link_error) lines.push(`<span class="bad">${esc(data.link_error)}</span>`);
+  lines.push(CTX.status.follow_up
+    ? 'Reminders go out in 1 hour, in 4 hours and tomorrow morning if it is not signed. Val gets the signed copy as soon as the driver signs.'
+    : 'Reminders and the alert to Val are not switched on yet. Open this deal again to see when it is signed.');
   app.innerHTML = `
     ${banner()}
     <div class="card">
