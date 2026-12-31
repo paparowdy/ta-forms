@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Driving Record Release Auto-Fill — Truckers Authority</title>
+<title>Driving Record Release | Truckers Authority</title>
 <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
 <style>
 /* ── Self-contained styles (no external shared/* files) ───────────────────── */
@@ -65,6 +65,35 @@ input[type="text"]:focus { border-color: #2563eb; }
   .addr-grid { grid-template-columns: 1fr 1fr; }
   .addr-city { grid-column: 1 / -1; }
 }
+/* Review, confirm and sent screens */
+.test-banner { background: #b45309; color: white; font-weight: 600; font-size: 13px; padding: 10px 14px; border-radius: 8px; margin-bottom: 12px; text-align: center; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+.fld { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #64748b; }
+.fld.wide { grid-column: 1 / -1; }
+.fld input, .fld select { width: 100%; flex: none; border: 1px solid #e2e8f0; border-radius: 8px; padding: 9px 11px; font-size: 14px; color: #1e293b; background: white; outline: none; font-family: inherit; }
+.fld input:focus, .fld select:focus { border-color: #2563eb; }
+.section-label.sec { margin-top: 22px; padding-top: 16px; border-top: 1px solid #f1f5f9; }
+.section-label.sub { margin-top: 14px; }
+.note { font-size: 12px; color: #92400e; background: #fefce8; border: 1px solid #fde68a; border-radius: 8px; padding: 8px 12px; margin-top: 10px; }
+.note a, .hint a, .info-box a { color: #2563eb; }
+.info-box { background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 10px 14px; font-size: 13px; color: #1e40af; margin-top: 10px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { background: #dbeafe; color: #1d4ed8; border-radius: 20px; padding: 3px 10px; font-size: 12px; font-weight: 600; }
+.chip a { margin-left: 6px; color: #1d4ed8; text-decoration: none; font-weight: 700; }
+.check { display: flex; align-items: center; gap: 8px; font-size: 14px; color: #1e293b; margin-top: 12px; cursor: pointer; }
+.check input { width: 16px; height: 16px; }
+.changes { font-size: 12px; color: #475569; margin: 6px 0 0 24px; line-height: 1.6; }
+#preview { width: 100%; height: 520px; border: 1px solid #e2e8f0; border-radius: 8px; background: #f1f5f9; }
+.btn-row { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+.btn-row.center { justify-content: center; }
+.btn-row .btn-success { width: auto; flex: 1; margin-top: 0; }
+.btn-outline { background: white; border: 1px solid #16a34a; color: #16a34a; flex: 1; padding: 12px; font-size: 15px; }
+.lead { font-size: 14px; color: #475569; margin-bottom: 10px; line-height: 1.5; }
+.bad { color: #dc2626; }
+.confirm-lines { font-size: 15px; line-height: 1.9; margin-bottom: 14px; }
+.driver-status { font-size: 12px; color: #475569; margin-top: 4px; }
+.warn-box div + div { margin-top: 4px; }
+@media (max-width: 480px) { .grid { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -72,8 +101,8 @@ input[type="text"]:focus { border-color: #2563eb; }
 <div class="header">
   <a href="index.html" class="logo" title="All Forms">TA</a>
   <div>
-    <h1>Driving Record Release Auto-Fill</h1>
-    <p>Truckers Authority · TR Information Services — per-driver consent form</p>
+    <h1>Driving Record Release</h1>
+    <p>Truckers Authority · TR Information Services · one consent form per driver</p>
   </div>
 </div>
 
@@ -82,64 +111,88 @@ input[type="text"]:focus { border-color: #2563eb; }
 <script>
 // ─── Config ────────────────────────────────────────────────────────────────
 const WORKER  = 'https://zoho-proxy.oscarmh00.workers.dev';
-const PDF_URL = 'Driving-Record-Release.pdf';
-const FIELD_FONT_SIZE = 9;   // fill font size (max) to match the form's template text
-const MIN_FONT_SIZE   = 6;   // long values auto-shrink, but never below this
-const LABEL_GAP       = 5;   // pt of clear space between the printed label and the start of the value
-const FIELD_BOX_H     = 13;  // widget height: just tall enough for 9pt text so viewers keep typed edits on the line
-const BASELINE_LIFT   = 0.6; // value baseline sits this far above the printed underline so glyphs don't touch it
+// Blank form as supplied by TR Information Services: page 1 Disclosure, page 2 Authorization,
+// pages 3 and 4 FCRA notices. It has no fillable fields, so values are printed onto the page
+// and cannot be changed by whoever opens the PDF. The wording of the form is never altered.
+const PDF_URL = 'Driving_Record_Release_blank.pdf';
+const FIELD_FONT_SIZE = 9;   // print size (max), to match the form's own text
+const MIN_FONT_SIZE   = 6;   // long values shrink to fit, but never below this
+const LABEL_GAP       = 5;   // pt of clear space between the printed label and the value
+const BASELINE_LIFT   = 0.6; // value baseline sits this far above the printed underline
 
-// Per-field placement measured from the form's printed text (points, PDF coords, origin bottom-left):
-//   x0   = where the printed label ends  → the value starts LABEL_GAP to the right of it
-//   base = baseline of the printed label / underscore line → the value's baseline is aligned to it
-//   x1   = hard right limit (end of the underline, or just short of the next printed label)
-// The widget rectangles in the source PDF start exactly where the label ends and are ~24–29pt
-// tall, which is why values used to butt against labels and float above the line.
+// Placement measured from the form's printed text (points, origin bottom-left):
+//   p    = page index (0 = Disclosure, 1 = Authorization)
+//   x0   = where the printed label ends
+//   base = baseline of the printed label / underscore line
+//   x1   = right limit (end of the underline, or just short of the next label)
 const FIELD_LAYOUT = {
-  // PAGE 1 — Requester (company)
-  'Company Name':           { x0: 105.7, base: 659.2, x1: 305.8 },
-  'Contact Name':           { x0: 370.7, base: 659.2, x1: 550.8 },
-  'Phone':                  { x0:  65.5, base: 634.7, x1: 298.0 },
-  'Fax':                    { x0: 325.6, base: 634.7, x1: 550.6 },
-  'Email Address':          { x0: 103.0, base: 610.1, x1: 553.1 },
-  // PAGE 1 — Applicant
-  'Applicants Name':        { x0: 129.0, base: 356.4, x1: 560.2 },
-  'Address':                { x0:  82.7, base: 316.0, x1: 322.0 },
-  'City':                   { x0: 347.0, base: 316.0, x1: 459.0 },
-  'St':                     { x0: 471.6, base: 316.0, x1: 493.0 },
-  'Zip':                    { x0: 513.4, base: 316.0, x1: 559.4 },
-  'Date of Birth':          { x0: 105.8, base: 275.5, x1: 164.0 },
-  'undefined':              { x0: 169.3, base: 275.5, x1: 230.5 },
-  'undefined_2':            { x0: 235.8, base: 275.5, x1: 299.0 },
-  'Phone_2':                { x0: 344.8, base: 273.4, x1: 551.9 },
-  'Driving License Number': { x0: 160.1, base: 235.1, x1: 436.0 },
-  'State of Issue':         { x0: 503.5, base: 235.1, x1: 555.5 },
-  'Date':                   { x0: 430.0, base: 185.2, x1: 550.8 },
-  // PAGE 2 — Disclosure
-  'The Employer':           { x0:  99.3, base: 668.8, x1: 341.0 },
-  'Applicants Name_2':      { x0: 100.3, base: 458.5, x1: 529.5 },
-  'Current Address':        { x0:  97.5, base: 409.5, x1: 531.4 },
-  'City_2':                 { x0:  47.1, base: 360.4, x1: 190.5 },
-  'St_2':                   { x0: 201.9, base: 360.4, x1: 234.5 },
-  'Zip_2':                  { x0: 249.9, base: 360.4, x1: 315.5 },
-  'Date_2':                 { x0: 474.5, base: 297.0, x1: 570.4 }
+  // Authorization page: requester (company)
+  'Company Name':           { p: 1, x0: 105.7, base: 659.2, x1: 305.8 },
+  'Contact Name':           { p: 1, x0: 370.7, base: 659.2, x1: 550.8 },
+  'Phone':                  { p: 1, x0:  65.5, base: 634.7, x1: 298.0 },
+  'Email Address':          { p: 1, x0: 103.0, base: 610.1, x1: 553.1 },
+  // Authorization page: applicant
+  'Applicants Name':        { p: 1, x0: 129.0, base: 356.4, x1: 560.2 },
+  'Address':                { p: 1, x0:  82.7, base: 316.0, x1: 322.0 },
+  'City':                   { p: 1, x0: 347.0, base: 316.0, x1: 459.0 },
+  'St':                     { p: 1, x0: 471.6, base: 316.0, x1: 493.0 },
+  'Zip':                    { p: 1, x0: 513.4, base: 316.0, x1: 559.4 },
+  'DOB Month':              { p: 1, x0: 105.8, base: 275.5, x1: 164.0 },
+  'DOB Day':                { p: 1, x0: 169.3, base: 275.5, x1: 230.5 },
+  'DOB Year':               { p: 1, x0: 235.8, base: 275.5, x1: 299.0 },
+  'Phone_2':                { p: 1, x0: 344.8, base: 273.4, x1: 551.9 },
+  'Driving License Number': { p: 1, x0: 160.1, base: 235.1, x1: 436.0 },
+  'State of Issue':         { p: 1, x0: 503.5, base: 235.1, x1: 555.5 },
+  // Disclosure page
+  'The Employer':           { p: 0, x0:  99.3, base: 668.8, x1: 341.0 },
+  'Applicants Name_2':      { p: 0, x0: 100.3, base: 458.5, x1: 529.5 },
+  'Current Address':        { p: 0, x0:  97.5, base: 409.5, x1: 531.4 },
+  'City_2':                 { p: 0, x0:  47.1, base: 360.4, x1: 190.5 },
+  'St_2':                   { p: 0, x0: 201.9, base: 360.4, x1: 234.5 },
+  'Zip_2':                  { p: 0, x0: 249.9, base: 360.4, x1: 315.5 }
 };
+// Signature lines and their dates are left blank. On paper the driver fills them in.
+// When sent for signature, the Worker places the signature and date boxes on them.
+
+// Owner_Driver values that mean the person owns or runs the company. "Driver" is a hired driver.
+// Blank or anything else is treated as neither: no company details are filled in for them.
+const OWNER_ROLES = ['Owner', 'Member', 'President', 'Vice President', 'Manager', 'Partner'];
+
+// States that need their own form, which is not built yet. Sending is blocked for these.
+const OWN_FORM_STATES = ['Pennsylvania', 'Washington'];
 
 // ─── Worker / Zoho access ────────────────────────────────────────────────────
 class AuthRequiredError extends Error {
   constructor() { super('Sign-in required'); this.name = 'AuthRequiredError'; }
 }
-async function callWorker(url) {
+async function callWorker(url, postBody) {
   let res;
-  try { res = await fetch(url, { credentials: 'include' }); }
+  // A POST goes as text/plain so the browser sends it without a preflight request,
+  // which the company sign-in would block. The Worker checks where it came from.
+  const opts = postBody === undefined
+    ? { credentials: 'include' }
+    : { credentials: 'include', method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(postBody) };
+  try { res = await fetch(url, opts); }
   catch (e) { throw new AuthRequiredError(); }
   if (res.status === 401 || res.status === 403 || res.redirected) throw new AuthRequiredError();
-  if (!res.ok) throw new Error(`Worker returned ${res.status}`);
   const ct = res.headers.get('content-type') || '';
-  if (!ct.includes('json')) throw new AuthRequiredError();
+  if (!ct.includes('json')) {
+    if (!res.ok) throw new Error(`Worker returned ${res.status}`);
+    throw new AuthRequiredError();
+  }
   const data = await res.json();
-  if (data.error) throw new Error(data.error);
+  if (data && data.error) throw new Error(data.error);
+  if (!res.ok) throw new Error(`Worker returned ${res.status}`);
   return data;
+}
+// True once the company sign-in is done. Any JSON answer from the Worker, even an error,
+// means the sign-in let the request through.
+async function isSignedIn() {
+  try {
+    const res = await fetch(`${WORKER}?action=whoami`, { credentials: 'include' });
+    if (res.redirected) return false;
+    return (res.headers.get('content-type') || '').includes('json');
+  } catch (e) { return false; }
 }
 async function searchDeals(q) {
   const data = await callWorker(`${WORKER}?action=search&word=${encodeURIComponent(q)}`);
@@ -152,8 +205,28 @@ async function fetchDeal(id) {
 async function fetchDA(id) {
   return callWorker(`${WORKER}?action=da&id=${encodeURIComponent(id)}`);
 }
+// Sending status for a deal. Answers { send_enabled, test_mode, agent, requests }.
+// A Worker that cannot send yet answers with an error, and the page then shows no
+// Send button and works as a fill-and-download tool only.
+const NO_SEND = { send_enabled: false, test_mode: false, follow_up: false, agent: null, requests: [] };
+async function fetchMvrStatus(deal) {
+  if (!deal || deal._source === 'da' || !deal.id) return NO_SEND;
+  try {
+    const s = await callWorker(`${WORKER}?action=mvr&id=${encodeURIComponent(deal.id)}`);
+    return {
+      send_enabled: s.send_enabled === true,
+      test_mode:    s.test_mode !== false,
+      follow_up:    s.follow_up === true,   // reminders and the alert to Val are switched on in the Worker
+      agent:        s.agent || null,
+      requests:     Array.isArray(s.requests) ? s.requests : []
+    };
+  } catch (e) {
+    if (e instanceof AuthRequiredError) throw e;
+    return NO_SEND;
+  }
+}
 
-// ─── PDF fill (direct field-fill) ────────────────────────────────────────────
+// ─── PDF (values printed onto the blank form) ────────────────────────────────
 function downloadPDF(bytes, prefix, dealName, driverName) {
   const clean = s => (s || '').replace(/[^a-zA-Z0-9]/g, '_');
   const name  = [clean(dealName) || 'client', clean(driverName)].filter(Boolean).join('_');
@@ -163,75 +236,63 @@ function downloadPDF(bytes, prefix, dealName, driverName) {
   a.download  = `${prefix}_${name}.pdf`;
   a.click();
 }
-async function fillPDF(pdfUrl, fieldValues) {
-  const resp = await fetch(pdfUrl, { cache: 'reload' });
-  if (!resp.ok) throw new Error(`Could not load form PDF (${resp.status}). Ensure the PDF is in the GitHub repo.`);
-  const bytes  = await resp.arrayBuffer();
-  const pdfDoc = await PDFLib.PDFDocument.load(bytes, { ignoreEncryption: true });
-  const form   = pdfDoc.getForm();
+let BLANK_BYTES = null;
+async function loadBlank() {
+  if (BLANK_BYTES) return BLANK_BYTES;
+  const resp = await fetch(PDF_URL);
+  if (!resp.ok) throw new Error(`Could not load the blank form (${resp.status}).`);
+  BLANK_BYTES = await resp.arrayBuffer();
+  return BLANK_BYTES;
+}
+// Helvetica can only print Latin letters. Accents it does not have are dropped to the plain letter.
+function printable(font, s) {
+  s = String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+  try { font.encodeText(s); return s; } catch (e) {}
+  const plain = s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+  let out = '';
+  for (const ch of plain) { try { font.encodeText(ch); out += ch; } catch (e) { out += '?'; } }
+  return out;
+}
+async function fillPDF(values) {
+  const pdfDoc = await PDFLib.PDFDocument.load((await loadBlank()).slice(0));
   const helv   = await pdfDoc.embedFont(PDFLib.StandardFonts.Helvetica);
-  // pdf-lib's fixed inner padding for text-field appearances (this form's widgets have no border).
-  const PAD = 1;
-  for (const field of form.getFields()) {
-    if (!(field instanceof PDFLib.PDFTextField)) continue;
-    const name = field.getName();
-    const raw  = fieldValues[name];
-    const val  = raw == null ? '' : String(raw).trim();
-    const lay  = FIELD_LAYOUT[name];
-    try {
-      let size = FIELD_FONT_SIZE;
-      if (lay) {
-        // 1) Horizontal: start the box LABEL_GAP after the printed label; stop at the right limit.
-        const x     = lay.x0 + LABEL_GAP - PAD;
-        const width = Math.max(8, lay.x1 - x);
-        // 2) Long values: shrink just this value's font until it fits the line (never overflow/clip).
-        const maxW = width - 2 * PAD - 1;
-        if (val) while (size > MIN_FONT_SIZE && helv.widthOfTextAtSize(val, size) > maxW) size -= 0.5;
-        // 3) Vertical: pdf-lib centers single-line text in the box —
-        //    baseline = y + PAD + ((h - 2·PAD)/2 − capHeight/2). Solve for y so the baseline
-        //    lands on the printed line. A short box also keeps viewer-regenerated appearances
-        //    (when staff edit a field) on the same line instead of centered in a tall box.
-        const cap = helv.heightAtSize(size, { descender: false });
-        const y   = (lay.base + BASELINE_LIFT) - PAD - ((FIELD_BOX_H - 2 * PAD) / 2 - cap / 2);
-        for (const w of field.acroField.getWidgets()) w.setRectangle({ x, y, width, height: FIELD_BOX_H });
-      }
-      // Apply the small font to EVERY text field — including ones we leave blank
-      // (Fax, Date of Birth, Date, Date_2) — so staff edits render at the same size
-      // instead of the viewer's large auto-size.
-      try { field.setFontSize(size); } catch {}
-      // Fill the value if we have one for this field.
-      if (val) field.setText(val);
-    } catch {}
+  const pages  = pdfDoc.getPages();
+  for (const name in FIELD_LAYOUT) {
+    const lay = FIELD_LAYOUT[name];
+    const val = printable(helv, values[name]);
+    if (!val) continue;
+    const x    = lay.x0 + LABEL_GAP;
+    const maxW = Math.max(8, lay.x1 - x - 1);
+    let size = FIELD_FONT_SIZE;
+    while (size > MIN_FONT_SIZE && helv.widthOfTextAtSize(val, size) > maxW) size -= 0.5;
+    let text = val;   // still too long at the smallest size: cut it so it never runs into the next box
+    while (text.length > 1 && helv.widthOfTextAtSize(text, size) > maxW) text = text.slice(0, -1);
+    pages[lay.p].drawText(text, { x, y: lay.base + BASELINE_LIFT, size, font: helv, color: PDFLib.rgb(0, 0, 0) });
   }
-  form.getFields().forEach(f => { try { f.updateAppearances(helv); } catch {} });
-  // NOT flattened — fields stay editable so staff can adjust values in any PDF viewer.
-  // We deliberately do NOT set NeedAppearances: that flag makes viewers discard our
-  // generated appearance streams and re-center the text vertically, which lifts it off
-  // the line. Leaving it unset means viewers honor the on-the-line positioning above,
-  // and fields remain fully editable.
   return pdfDoc.save();
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
-function ownerName(deal) {
-  return deal.Owner_1_Full_Name || (deal.Contact_Name && deal.Contact_Name.name) || '';
-}
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function str(v) { return v == null ? '' : String(v).trim(); }
 
 // Format a phone number as (###) ###-#### when it has 10 digits (or 11 leading with 1).
-// Falls back to the original value if it isn't a standard US number.
+function phoneDigits(v) {
+  let n = String(v == null ? '' : v).replace(/\D/g, '');
+  if (n.length === 11 && n[0] === '1') n = n.slice(1);
+  return n;
+}
 function formatPhone(v) {
   if (v == null) return '';
-  let n = String(v).replace(/\D/g, '');
-  if (n.length === 11 && n[0] === '1') n = n.slice(1);
+  const n = phoneDigits(v);
   if (n.length === 10) return `(${n.slice(0,3)}) ${n.slice(3,6)}-${n.slice(6)}`;
   return String(v).trim();
 }
+function validEmail(v) { return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(str(v)); }
 
-// Spelled-out state name → USPS 2-letter code (for the narrow "State of Issue" field)
 const STATE_ABBR = {
   'Alabama':'AL','Alaska':'AK','Arizona':'AZ','Arkansas':'AR','California':'CA','Colorado':'CO',
-  'Connecticut':'CT','Delaware':'DE','District of Columbia':'DC','Florida':'FL','Georgia':'GA',
+  'Connecticut':'CT','Delaware':'DE','Florida':'FL','Georgia':'GA',
   'Hawaii':'HI','Idaho':'ID','Illinois':'IL','Indiana':'IN','Iowa':'IA','Kansas':'KS','Kentucky':'KY',
   'Louisiana':'LA','Maine':'ME','Maryland':'MD','Massachusetts':'MA','Michigan':'MI','Minnesota':'MN',
   'Mississippi':'MS','Missouri':'MO','Montana':'MT','Nebraska':'NE','Nevada':'NV','New Hampshire':'NH',
@@ -240,82 +301,90 @@ const STATE_ABBR = {
   'South Dakota':'SD','Tennessee':'TN','Texas':'TX','Utah':'UT','Vermont':'VT','Virginia':'VA',
   'Washington':'WA','West Virginia':'WV','Wisconsin':'WI','Wyoming':'WY'
 };
-const STATE_CODES = new Set(Object.values(STATE_ABBR)); // valid USPS 2-letter codes (incl. DC)
-// Real US state (2-letter OR spelled-out, any case) → 2-letter code. Anything that is
-// not a real state (junk, "N/A", blanks) → '' so the narrow PDF field is left blank.
-function stateAbbrev(name) {
-  if (!name) return '';
-  const key = String(name).trim();
+const STATE_NAMES = Object.keys(STATE_ABBR);   // the same 50 names as the Zoho pick lists
+// Any spelling of a real state (2-letter or spelled out, any case) → the spelled-out name. Else ''.
+function stateName(v) {
+  const key = str(v);
   if (!key) return '';
-  if (STATE_ABBR[key]) return STATE_ABBR[key];                 // exact spelled-out
   const up = key.toUpperCase();
-  for (const full in STATE_ABBR) {                             // case-insensitive spelled-out
-    if (full.toUpperCase() === up) return STATE_ABBR[full];
+  for (const full of STATE_NAMES) {
+    if (full.toUpperCase() === up || STATE_ABBR[full] === up) return full;
   }
-  if (up.length === 2 && STATE_CODES.has(up)) return up;       // valid 2-letter code
-  return '';                                                   // not a real state → blank
+  return '';
 }
+function stateAbbrev(v) { const n = stateName(v); return n ? STATE_ABBR[n] : ''; }
 
-// License-number cleaner: blank out placeholder values (used on the D&A path).
+// License-number cleaner: blank out placeholder values.
 function cleanLicense(v) {
-  if (v == null) return '';
-  const s = String(v).trim();
+  const s = str(v);
   return ['n/a', 'na', '-none-', 'none', 'tbd', ''].includes(s.toLowerCase()) ? '' : s;
 }
 
-// Split a date of birth into { m, d, y } for the form's three DOB boxes
-// (Date of Birth = month, undefined = day, undefined_2 = year). Handles Zoho's
-// ISO "yyyy-mm-dd" and a US "mm/dd/yyyy" fallback; anything else → all blank.
-function splitDOB(v) {
-  if (!v) return { m: '', d: '', y: '' };
-  const s = String(v).trim();
-  let mm, dd, yy;
+// Dates. Zoho gives "yyyy-mm-dd"; a US "mm/dd/yyyy" is also understood.
+function isoDate(v) {
+  const s = str(v);
   const iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-  if (iso) { yy = iso[1]; mm = iso[2].padStart(2, '0'); dd = iso[3].padStart(2, '0'); }
-  else {
-    const us = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/);
-    if (us) { mm = us[1].padStart(2, '0'); dd = us[2].padStart(2, '0'); yy = us[3]; }
-  }
-  return mm ? { m: mm, d: dd, y: yy } : { m: '', d: '', y: '' };
+  if (iso) return `${iso[1]}-${iso[2].padStart(2,'0')}-${iso[3].padStart(2,'0')}`;
+  const us = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+  if (us) return `${us[3]}-${us[1].padStart(2,'0')}-${us[2].padStart(2,'0')}`;
+  return '';
 }
-function dobDisplay(v) {
-  const p = splitDOB(v);
-  return p.m ? `${p.m}/${p.d}/${p.y}` : '';
+function usDate(v) {
+  const i = isoDate(v);
+  return i ? `${i.slice(5,7)}/${i.slice(8,10)}/${i.slice(0,4)}` : '';
 }
+function validDOB(v) {
+  const i = isoDate(v);
+  if (!i) return false;
+  const d = new Date(i + 'T00:00:00');
+  if (isNaN(d) || d.toISOString().slice(0, 10) !== i) return false;
+  const y = d.getFullYear(), now = new Date().getFullYear();
+  return y >= 1900 && y <= now - 14;
+}
+function firstName(full) { return str(full).split(/\s+/)[0] || ''; }
 
-// Applicant extraction — source-pluggable across two Zoho modules.
-//   • 'deals' (default): the Deal's Owner_and_Driver subform. Any row with a non-empty
-//     Full_Name. The Owner_Driver value is shown as the picker badge (Owner/Driver/—).
-//   • 'da': the Drug_and_Alcohol record's Drivers_Information subform. Names are split
-//     (First_Name + Last_Name), license fields are named differently (DL_Number/DL_State),
-//     and the badge shows the row's Status instead of a role.
-// Both branches return rows in ONE internal shape so every downstream renderer and
-// mapFields() work unchanged: { Full_Name, Drivers_License_Number, Drivers_License_State,
-// Owner_Driver(=badge text), CDL_or_Non_CDL }.
-function getApplicants(record, source) {
-  source = source || record._source || 'deals';
-  if (source === 'da') {
+// ─── Records ─────────────────────────────────────────────────────────────────
+// Every driver row is turned into one shape, whichever Zoho module it came from:
+//   rowId, role ('Owner' | 'Driver' | ''), badge, name, dob, license, licenseState,
+//   otherStates[], mobile, email, street, city, state, zip, cdl
+function getApplicants(record) {
+  if (record._source === 'da') {
     const rows = Array.isArray(record.Drivers_Information) ? record.Drivers_Information : [];
     return rows
-      .filter(r => r && r.First_Name && String(r.First_Name).trim())
+      .filter(r => r && str(r.First_Name))
       .map(r => ({
-        Full_Name: [r.First_Name, r.Last_Name].filter(v => v && String(v).trim()).join(' ').replace(/\s+/g, ' ').trim(),
-        Drivers_License_Number: cleanLicense(r.DL_Number),
-        Drivers_License_State: r.DL_State || '',
-        DOB: '',                        // policy: DOB is left blank on the D&A path (Birth_Date is not used)
-        Phone: r.Phone || '',
-        Owner_Driver: r.Status || '',   // picker badge shows D&A Status (Active/Inactive/…)
-        CDL_or_Non_CDL: null
+        rowId: null, role: '', badge: str(r.Status),
+        name: [r.First_Name, r.Last_Name].map(str).filter(Boolean).join(' '),
+        dob: '',                       // policy: date of birth is not read from the D&A module
+        license: cleanLicense(r.DL_Number), licenseState: stateName(r.DL_State),
+        otherStates: [], mobile: str(r.Phone), email: '',
+        street: '', city: '', state: '', zip: '', cdl: ''
       }));
   }
-  // Default Deals path — unchanged.
   const rows = Array.isArray(record.Owner_and_Driver) ? record.Owner_and_Driver : [];
-  return rows.filter(r => r && r.Full_Name && String(r.Full_Name).trim());
+  return rows
+    .filter(r => r && str(r.Full_Name))
+    .map(r => {
+      const role = str(r.Owner_Driver) === '-None-' ? '' : str(r.Owner_Driver);
+      return {
+        rowId: r.id || null, role, badge: role,
+        name: str(r.Full_Name),
+        dob: isoDate(r.DOB),
+        license: cleanLicense(r.Drivers_License_Number), licenseState: stateName(r.Drivers_License_State),
+        otherStates: (Array.isArray(r.Other_License_States) ? r.Other_License_States : []).map(stateName).filter(Boolean),
+        mobile: str(r.Mobile), email: str(r.Email),
+        street: str(r.Home_Street), city: str(r.Home_City), state: stateName(r.Home_State), zip: str(r.Home_Zip),
+        cdl: str(r.CDL_or_Non_CDL) === '-None-' ? '' : str(r.CDL_or_Non_CDL)
+      };
+    });
+}
+function blankDriver() {
+  return { rowId: null, typedIn: true, role: '', badge: '', name: '', dob: '', license: '', licenseState: '',
+           otherStates: [], mobile: '', email: '', street: '', city: '', state: '', zip: '', cdl: '' };
 }
 
-// Load a D&A record. Contact Name comes from the record's own DER_Name (Designated Employer
-// Representative). Only when DER_Name is empty do we look at the linked Deal (Company lookup)
-// and borrow its Contact_Name, so the field isn't left blank on the many records with no DER.
+// Load a D&A record. Contact Name comes from the record's own DER_Name. Only when that is
+// empty do we borrow the linked Deal's Contact_Name.
 async function loadDARecord(id) {
   const da  = await fetchDA(id);
   const rec = buildRecordFromDA(da);
@@ -323,14 +392,11 @@ async function loadDARecord(id) {
     try {
       const linked = await fetchDeal(da.Company.id);
       const cn = linked && linked.Contact_Name && linked.Contact_Name.name;
-      if (cn) rec.Contact_Name = { name: cn };   // fallback: contact from the associated Deal
+      if (cn) rec.Contact_Name = { name: cn };
     } catch (e) { /* leave Contact Name blank */ }
   }
   return rec;
 }
-
-// Normalize a raw Drug_and_Alcohol record into the same internal shape the renderers
-// and mapFields() already expect from a Deal. Address policy: Physical_* only (never Mailing_*).
 function buildRecordFromDA(da) {
   return {
     _source: 'da',
@@ -345,91 +411,155 @@ function buildRecordFromDA(da) {
     Physical_State:        da.Physical_State,
     Physical_Zip:          da.Physical_Zip,
     USDOT:                 da.USDOT_Number,
-    Drivers_Information:    Array.isArray(da.Drivers_Information) ? da.Drivers_Information : []
+    Drivers_Information:   Array.isArray(da.Drivers_Information) ? da.Drivers_Information : []
   };
 }
-
-// Picker / preview badge text. For Deals it's the Owner_Driver role; for D&A it's the
-// Status (mapped into Owner_Driver by getApplicants). Blank/-None- → "—".
-function roleLabel(row) {
-  const v = (row && row.Owner_Driver || '').trim();
-  return (!v || v === '-None-') ? '—' : v;
+function companyAddress(deal) {
+  return { street: str(deal.Physical_Street), city: str(deal.Physical_City),
+           state: stateName(deal.Physical_State), zip: str(deal.Physical_Zip) };
 }
-
-// ─── Address (Physical_* only, with a per-form editable override) ────────────
-// The confirm screen pre-fills these four values from the record's Physical_* fields and lets
-// staff change them before generating. Whatever is in the inputs at Generate time is used on
-// BOTH pages of the PDF. Nothing is written back to Zoho. Edits are remembered in memory per
-// record for the life of this page load, so picking a second driver keeps the corrected address.
-const ADDRESS_EDITS = {};   // record id → { street, city, state, zip }
-function addressFromRecord(rec) {
-  const st = rec.Physical_State || '';
+function companyDefaults(deal) {
   return {
-    street: (rec.Physical_Street || '').trim(),
-    city:   (rec.Physical_City   || '').trim(),
-    state:  stateAbbrev(st) || String(st).trim(),   // "Missouri" → "MO"; unknown text left as typed
-    zip:    (rec.Physical_Zip == null ? '' : String(rec.Physical_Zip)).trim()
+    name:    str(deal.Deal_Name),
+    contact: str((deal.Contact_Name && deal.Contact_Name.name) || deal.Owner_1_Full_Name),
+    phone:   formatPhone(deal.Business_Phone_Number),
+    email:   str(deal.Email)
   };
 }
-function currentAddress(rec) {
-  return ADDRESS_EDITS[rec.id] || addressFromRecord(rec);
+
+// What the review screen starts with for one driver. The driver's own row always wins.
+// Only an owner with nothing on file is given the company's address, phone and email.
+// Any other driver starts blank, so one person's details never land on another's form.
+function startingForm(deal, drv) {
+  const isOwner = OWNER_ROLES.includes(drv.role);
+  const f = {
+    name: drv.name, dob: drv.dob, license: drv.license, licenseState: drv.licenseState,
+    otherStates: drv.otherStates.slice(),
+    mobile: formatPhone(drv.mobile), email: drv.email,
+    street: drv.street, city: drv.city, state: drv.state, zip: drv.zip
+  };
+  const notes = { address: '', contact: '' };
+  const noAddress = !(f.street || f.city || f.state || f.zip);
+  if (noAddress && isOwner) {
+    const c = companyAddress(deal);
+    if (c.street || c.city || c.state || c.zip) { Object.assign(f, c); notes.address = 'owner'; }
+    else notes.address = 'none';
+  } else if (noAddress) notes.address = 'none';
+  if (isOwner && (!f.mobile || !f.email)) {
+    const c = companyDefaults(deal);
+    let used = false;
+    if (!f.mobile && c.phone) { f.mobile = c.phone; used = true; }
+    if (!f.email  && c.email) { f.email  = c.email; used = true; }
+    if (used) notes.contact = 'owner';
+  }
+  return { form: f, notes };
 }
-function readAddressInputs() {
-  const g = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
-  const state = g('addr-state');
-  return { street: g('addr-street'), city: g('addr-city'), state: stateAbbrev(state) || state, zip: g('addr-zip') };
+
+// Form values → the boxes on the PDF.
+function mapFields(S) {
+  const d = S.form, c = S.company;
+  const dob = isoDate(d.dob);
+  return {
+    'Company Name':  c.name,
+    'Contact Name':  c.contact,
+    'Phone':         formatPhone(c.phone),
+    'Email Address': c.email,
+    'Applicants Name': d.name,
+    'Address': d.street, 'City': d.city, 'St': stateAbbrev(d.state), 'Zip': d.zip,
+    'DOB Month': dob.slice(5, 7), 'DOB Day': dob.slice(8, 10), 'DOB Year': dob.slice(0, 4),
+    'Phone_2': formatPhone(d.mobile),
+    'Driving License Number': d.license,
+    'State of Issue': stateAbbrev(d.licenseState),
+    'The Employer': c.name,
+    'Applicants Name_2': d.name,
+    'Current Address': d.street, 'City_2': d.city, 'St_2': stateAbbrev(d.state), 'Zip_2': d.zip
+  };
 }
 
-// ─── Field mapping → PDF field names (case-sensitive, confirmed via inspection) ─
-//   addr = { street, city, state, zip } — the (possibly edited) Physical address used on both pages.
-function mapFields(deal, drv, addr) {
-  addr = addr || currentAddress(deal);
-  const f = {};
-  const set = (k, v) => { if (v != null && String(v).trim()) f[k] = String(v).trim(); };
-  const contact = (deal.Contact_Name && deal.Contact_Name.name) || deal.Owner_1_Full_Name;
+// What would change on the driver's row in Zoho, for the "Save changes" checkbox.
+const SAVE_FIELDS = [
+  ['name', 'Full name'], ['dob', 'Date of birth'], ['license', 'License number'],
+  ['licenseState', 'License state'], ['otherStates', 'Other license states'],
+  ['mobile', 'Mobile'], ['email', 'Email'],
+  ['street', 'Home street'], ['city', 'Home city'], ['state', 'Home state'], ['zip', 'Home zip']
+];
+function showValue(key, v) {
+  if (key === 'otherStates') return (v || []).join(', ');
+  if (key === 'dob') return usDate(v);
+  if (key === 'mobile') return formatPhone(v);
+  return str(v);
+}
+function sameValue(key, a, b) {
+  if (key === 'otherStates') return (a || []).slice().sort().join('|') === (b || []).slice().sort().join('|');
+  if (key === 'mobile') return phoneDigits(a) === phoneDigits(b);
+  if (key === 'dob') return isoDate(a) === isoDate(b);
+  return str(a) === str(b);
+}
+function listChanges(S) {
+  const out = [];
+  for (const [key, label] of SAVE_FIELDS) {
+    const was = S.drv[key], now = S.form[key];
+    if (sameValue(key, was, now)) continue;
+    const wasText = showValue(key, was), nowText = showValue(key, now);
+    out.push({ key, label, was: wasText, now: nowText, replaces: !!wasText });
+  }
+  return out;
+}
 
-  // PAGE 1 — Requester (company)
-  set('Company Name',  deal.Deal_Name);
-  set('Contact Name',  contact);
-  set('Phone',         formatPhone(deal.Business_Phone_Number));
-  // 'Fax' — leave blank
-  set('Email Address', deal.Email);
+// What stops a send. Each entry is one line on the screen.
+function findProblems(S) {
+  const d = S.form, out = [];
+  const need = (v, box) => { if (!str(v)) out.push(`Fill in ${box} before sending.`); };
+  need(d.name, 'Full name');
+  if (!str(d.dob)) out.push('Fill in Date of birth before sending.');
+  else if (!validDOB(d.dob)) out.push('That date of birth does not look right. Check the year.');
+  need(d.license, 'License number');
+  need(d.licenseState, 'License state');
+  const own = [d.licenseState].concat(d.otherStates).filter((s, i, a) => OWN_FORM_STATES.includes(s) && a.indexOf(s) === i);
+  for (const s of own) out.push(`${s} needs its own form. Send that one through Zoho Sign by hand for now.`);
+  if (!(str(d.street) && str(d.city) && str(d.state) && str(d.zip))) {
+    out.push("Add the driver's home address, or click Use company address.");
+  }
+  if (!str(S.sendTo.email)) out.push('Add an email address. Zoho Sign cannot send without one. To sign on paper, use Generate & Download.');
+  else if (!validEmail(S.sendTo.email)) out.push('That email address does not look right.');
+  if (S.sendTo.text && phoneDigits(S.sendTo.mobile).length !== 10) out.push('That mobile number does not look right. Enter 10 digits.');
+  return out;
+}
 
-  // PAGE 1 — Applicant (driver)
-  set('Applicants Name',        drv.Full_Name);
-  set('Address',                addr.street);           // Physical_* (or the staff-edited override)
-  set('City',                   addr.city);
-  set('St',                     addr.state);            // 2-letter
-  set('Zip',                    addr.zip);
-  // DOB boxes (month / day / year) from the subform — Deals: DOB, D&A: Birth_Date (mapped to DOB)
-  const dob = splitDOB(drv.DOB);
-  set('Date of Birth', dob.m);   // month box
-  set('undefined',     dob.d);   // day box
-  set('undefined_2',   dob.y);   // year box
-  set('Phone_2',                formatPhone(deal.Business_Phone_Number));
-  set('Driving License Number', drv.Drivers_License_Number);
-  set('State of Issue',         stateAbbrev(drv.Drivers_License_State));
-  // 'Date' — driver signs/dates in person, leave blank
-
-  // PAGE 2 — Disclosure
-  set('The Employer',     deal.Deal_Name);
-  set('Applicants Name_2',drv.Full_Name);
-  set('Current Address',  addr.street);           // always identical to page 1
-  set('City_2',           addr.city);
-  set('St_2',             addr.state);
-  set('Zip_2',            addr.zip);
-  // 'Date_2' — leave blank
-
-  // PAGES 3 & 4 — FCRA boilerplate, no fields
-  return f;
+// The latest request for a driver, from the deal's ZohoSign Documents list.
+function requestFor(status, drv) {
+  if (!status || !drv) return null;
+  const mine = status.requests.filter(r =>
+    (drv.rowId && r.row_id && r.row_id === drv.rowId) ||
+    (str(r.driver) && str(r.driver).toLowerCase() === str(drv.name).toLowerCase()));
+  mine.sort((a, b) => str(b.sent).localeCompare(str(a.sent)));
+  return mine[0] || null;
+}
+function statusLine(req) {
+  if (!req) return 'No consent sent yet';
+  if (req.status === 'signed')   return `Signed ${usDate(req.completed) || usDate(req.sent)}`;
+  if (req.status === 'declined') return `Declined ${usDate(req.completed) || usDate(req.sent)}`;
+  if (req.status === 'expired')  return `Expired ${usDate(req.completed) || usDate(req.sent)}`;
+  return `Sent ${usDate(req.sent)}, not signed yet`;
 }
 
 // ─── UI ──────────────────────────────────────────────────────────────────────
 const app = document.getElementById('app');
+let CTX = { deal: null, applicants: [], status: NO_SEND };   // the deal on screen
+let previewUrl = null, previewTimer = null;
 
+function banner() {
+  return CTX.status.send_enabled && CTX.status.test_mode
+    ? `<div class="test-banner">TEST MODE. Nothing goes to the driver. Every link goes to Oscar's email and phone.</div>` : '';
+}
 function renderLoading(msg) {
   app.innerHTML = `<div class="card loading-box"><div class="spinner"></div>${esc(msg)}</div>`;
 }
+
+// Sign-in. The page keeps the deal it was opened on: it waits here, checks every two seconds
+// whether the sign-in is done, and then loads the same deal. It no longer trusts the small
+// window's "closed" flag, which reads as closed the moment that window reaches the login page.
+let signInTimer = null;
 function renderSignIn(retryFn) {
   app.innerHTML = `
     <div class="card">
@@ -438,18 +568,37 @@ function renderSignIn(retryFn) {
         Sign in with your <b>@truckersauthority.com</b> account to use this tool.
       </p>
       <button class="btn btn-primary" id="signin">Sign in via Cloudflare</button>
-      <p class="hint" style="margin-top:14px">After signing in the tab will close and you'll return here automatically.</p>
+      <p class="hint" style="margin-top:14px">After you sign in, the small window closes and this page loads your deal.</p>
     </div>`;
+  let popup = null;
+  const done = () => {
+    clearInterval(signInTimer); signInTimer = null;
+    try { if (popup) popup.close(); } catch (e) {}
+    if (retryFn) retryFn(); else location.reload();
+  };
+  clearInterval(signInTimer);
+  let busy = false;
+  signInTimer = setInterval(async () => {
+    if (busy) return;
+    busy = true;
+    try { if (await isSignedIn()) done(); } finally { busy = false; }
+  }, 2000);
   document.getElementById('signin').onclick = () => {
-    const w = window.open(WORKER, 'tasignin', 'width=520,height=640');
-    const t = setInterval(() => {
-      if (!w || w.closed) { clearInterval(t); if (retryFn) retryFn(); else location.reload(); }
-    }, 500);
+    popup = window.open(`${WORKER}?action=signed_in`, 'tasignin', 'width=520,height=640');
   };
 }
+// Run a step that talks to the Worker. If the sign-in has lapsed, sign in and run it again.
+async function withSignIn(step, onError) {
+  try { await step(); }
+  catch (e) {
+    if (e instanceof AuthRequiredError) renderSignIn(() => withSignIn(step, onError));
+    else onError(e);
+  }
+}
 
-// Deal search (shown when no ?id= param)
+// Deal search (shown when the page is opened without a deal)
 function renderSearch(err) {
+  CTX = { deal: null, applicants: [], status: NO_SEND };
   app.innerHTML = `
     <div class="card">
       <div class="card-title">Search deal</div>
@@ -460,18 +609,15 @@ function renderSearch(err) {
       ${err ? `<div class="error-box">${esc(err)}</div>` : ''}
       <p class="hint" style="margin-top:10px">Search any Deal from Zoho CRM by company name or DOT number.</p>
     </div>`;
-  const go = async () => {
-    const q = document.getElementById('si').value.trim();
+  const go = () => {
+    const q = document.getElementById('si') ? document.getElementById('si').value.trim() : '';
     if (!q) return;
     renderLoading(`Searching for "${q}"…`);
-    try {
+    withSignIn(async () => {
       const results = await searchDeals(q);
       if (!results.length) renderSearch(`No deals found for "${q}".`);
       else renderDealPick(results);
-    } catch(e) {
-      if (e instanceof AuthRequiredError) renderSignIn(go);
-      else renderSearch('Error: ' + e.message);
-    }
+    }, e => renderSearch('Error: ' + e.message));
   };
   document.getElementById('sb').onclick = go;
   document.getElementById('si').addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
@@ -494,194 +640,459 @@ function renderDealPick(results) {
     </div>`;
   document.getElementById('bb').onclick = () => renderSearch(null);
   document.querySelectorAll('.result-item').forEach(el => {
-    el.onclick = async () => {
-      renderLoading('Loading ' + el.querySelector('.result-name').textContent + '…');
-      try { onDealLoaded(await fetchDeal(el.dataset.id)); }
-      catch(e) {
-        if (e instanceof AuthRequiredError) renderSignIn(() => el.onclick());
-        else renderSearch('Error: ' + e.message);
-      }
-    };
+    el.onclick = () => openRecord(el.dataset.id, false);
   });
 }
 
-// Decide: picker, straight-to-preview, or no-applicants
-function onDealLoaded(deal) {
-  const applicants = getApplicants(deal, deal._source);
-  if (applicants.length === 0)      renderNoApplicants(deal);
-  else if (applicants.length === 1) renderPreview(deal, applicants[0], applicants);
-  else                              renderApplicantPicker(deal, applicants);
+// Load one deal (or D&A record) and show its drivers. On any failure the page stays on
+// this deal and offers to try again. It never drops back to the search by itself.
+function openRecord(id, isDA) {
+  renderLoading(isDA ? 'Loading record from Zoho CRM…' : 'Loading deal from Zoho CRM…');
+  withSignIn(async () => {
+    const deal = isDA ? await loadDARecord(id) : await fetchDeal(id);
+    const status = await fetchMvrStatus(deal);
+    CTX = { deal, applicants: getApplicants(deal), status };
+    showDrivers();
+  }, e => renderLoadError(id, isDA, e.message));
 }
-
-function renderNoApplicants(deal) {
-  const isDA = deal._source === 'da';
-  const where = isDA ? "this record's Drivers Information subform" : "this Deal's Owner and Driver subform";
-  const fix   = isDA ? 'with at least a <b>First Name</b>' : 'with at least a <b>Full Name</b>';
+function renderLoadError(id, isDA, message) {
   app.innerHTML = `
     <div class="card">
-      <div class="back-row">
-        <div><div class="card-title" style="margin-bottom:0">No applicants found</div><div class="deal-title">${esc(deal.Deal_Name || '')}</div></div>
-        <button class="btn btn-ghost" id="bb">← Search</button>
-      </div>
-      <div class="warn-box" style="margin-bottom:0">
-        No one found in ${where}.
-        Add a row first ${fix} in Zoho, then reload this page.
-      </div>
+      <div class="card-title">Could not load this ${isDA ? 'record' : 'deal'}</div>
+      <div class="error-box" style="margin-top:0">${esc(message)}</div>
+      <button class="btn btn-primary" id="again" style="margin-top:14px">Try again</button>
+      <p class="hint"><a href="#" id="other">Search for a different deal</a></p>
     </div>`;
-  document.getElementById('bb').onclick = () => renderSearch(null);
+  document.getElementById('again').onclick = () => openRecord(id, isDA);
+  document.getElementById('other').onclick = e => { e.preventDefault(); renderSearch(null); };
+}
+function showDrivers() {
+  if (CTX.applicants.length === 1) renderReview(CTX.applicants[0]);
+  else renderPicker();
 }
 
-function renderApplicantPicker(deal, applicants) {
-  app.innerHTML = `
-    <div class="card">
-      <div class="back-row">
-        <div><div class="card-title" style="margin-bottom:0">Select an applicant</div><div class="deal-title">${esc(deal.Deal_Name || '')}</div></div>
-        <button class="btn btn-ghost" id="bb">← Search</button>
-      </div>
-      <p class="hint" style="margin-top:0;margin-bottom:14px">This form is generated per person. Pick whoever is having their driving record pulled.</p>
-      ${applicants.map((d, i) => `<div class="driver-item" data-i="${i}">
+// SCREEN 1: pick a driver
+function renderPicker() {
+  const { deal, applicants, status } = CTX;
+  const rows = applicants.map((d, i) => {
+    const meta = [d.license ? 'DL: ' + d.license : null, d.licenseState ? '(' + stateAbbrev(d.licenseState) + ')' : null, d.cdl].filter(Boolean).map(esc).join('  ·  ');
+    const line = status.send_enabled ? `<div class="driver-status">${esc(statusLine(requestFor(status, d)))}</div>` : '';
+    return `<div class="driver-item" data-i="${i}">
         <div>
-          <div class="driver-name">${esc(d.Full_Name || '(no name)')}<span class="role-badge">${esc(roleLabel(d))}</span></div>
-          <div class="driver-meta">${[d.Drivers_License_Number ? 'DL: ' + d.Drivers_License_Number : null, d.Drivers_License_State ? '(' + stateAbbrev(d.Drivers_License_State) + ')' : null, d.CDL_or_Non_CDL].filter(Boolean).map(esc).join('  ·  ')}</div>
+          <div class="driver-name">${esc(d.name)}${d.badge ? `<span class="role-badge">${esc(d.badge)}</span>` : ''}</div>
+          <div class="driver-meta">${meta}</div>
+          ${line}
         </div>
         <span style="color:#94a3b8;font-size:20px">›</span>
-      </div>`).join('')}
+      </div>`;
+  }).join('');
+  app.innerHTML = `
+    ${banner()}
+    <div class="card">
+      <div class="back-row">
+        <div><div class="card-title" style="margin-bottom:0">Select a driver</div><div class="deal-title">${esc(deal.Deal_Name || '')}</div></div>
+        <button class="btn btn-ghost" id="bb">← Search</button>
+      </div>
+      ${applicants.length
+        ? `<p class="hint" style="margin-top:0;margin-bottom:14px">This form is sent to one person at a time. Pick the driver whose record you need.</p>${rows}
+           <p class="hint"><a href="#" id="typein">Driver not listed? Type one in</a></p>`
+        : `<div class="warn-box">No drivers on this deal yet. Type one in below, or add a row to Owner and Driver in Zoho and reload this page.</div>
+           <button class="btn btn-primary" id="typein">Type one in</button>`}
     </div>`;
   document.getElementById('bb').onclick = () => renderSearch(null);
+  document.getElementById('typein').onclick = e => { e.preventDefault(); renderReview(blankDriver()); };
   document.querySelectorAll('.driver-item').forEach(el => {
-    el.onclick = () => renderPreview(deal, applicants[+el.dataset.i], applicants);
+    el.onclick = () => renderReview(applicants[+el.dataset.i]);
   });
 }
 
-function fRow(label, value) {
-  return !value ? '' : `<div class="field-row"><span class="field-label">${esc(label)}</span><span class="field-value">${esc(value)}</span></div>`;
+// SCREEN 2: review and send
+function stateOptions(selected, firstLabel) {
+  return `<option value="">${esc(firstLabel || '')}</option>` +
+    STATE_NAMES.map(s => `<option value="${esc(s)}"${s === selected ? ' selected' : ''}>${esc(s)}</option>`).join('');
 }
-
-function renderPreview(deal, drv, applicants) {
-  const multi    = applicants && applicants.length > 1;
-  const isDA     = deal._source === 'da';
-  const issue    = stateAbbrev(drv.Drivers_License_State);
-  const original = addressFromRecord(deal);          // Zoho's Physical_* values
-  const addr     = currentAddress(deal);             // …or the staff edit remembered for this record
-  const edited   = JSON.stringify(addr) !== JSON.stringify(original);
+function renderReview(drv, keep) {
+  const { deal, applicants, status } = CTX;
+  const start = startingForm(deal, drv);
+  // Everything on this screen lives in S. Picking another driver builds a new S from scratch.
+  // "keep" is the same driver's S, handed back by Go back or Cancel so nothing typed is lost.
+  const S = keep || {
+    drv, form: start.form, notes: start.notes,
+    company: companyDefaults(deal),
+    sendTo: { email: start.form.email, mobile: start.form.mobile, text: false, emailTouched: false, mobileTouched: false },
+    save: null,            // null = follow the default; true or false once staff tick the box
+    canSend: status.send_enabled
+  };
+  S.confirmResend = false;   // set only by "Send again", for that one send
+  const idx = applicants.indexOf(drv);
+  const inp = (id, label, value, extra) =>
+    `<label class="fld ${extra && extra.cls || ''}">${esc(label)}<input type="${extra && extra.type || 'text'}" id="${id}" value="${esc(value)}" autocomplete="off"${extra && extra.attrs || ''}></label>`;
   app.innerHTML = `
+    ${banner()}
     <div class="card">
       <div class="back-row">
-        <div><div class="card-title" style="margin-bottom:0">Confirm data</div><div class="deal-title">${esc(deal.Deal_Name || '')}</div></div>
-        <button class="btn btn-ghost" id="bb">← ${multi ? 'Applicants' : 'Search'}</button>
+        <div><div class="card-title" style="margin-bottom:0">Review the form</div><div class="deal-title">${esc(deal.Deal_Name || '')}</div></div>
+        <button class="btn btn-ghost" id="bb">← ${applicants.length > 1 ? 'Drivers' : 'Search'}</button>
       </div>
-      <div class="owner-box">
-        <div class="section-label">Applicant${roleLabel(drv) !== '—' ? ' — ' + esc(roleLabel(drv)) : ''}</div>
-        ${fRow('Applicants Name', drv.Full_Name)}
-        ${fRow('Date of Birth', dobDisplay(drv.DOB))}
-        ${fRow('Driving License Number', drv.Drivers_License_Number)}
-        ${fRow('State of Issue', (issue || '—') + (drv.Drivers_License_State ? `  (${drv.Drivers_License_State})` : ''))}
-      </div>
-      <div class="section">
-        <div class="section-label">Requester (Company)</div>
-        ${fRow('Company Name', deal.Deal_Name)}
-        ${fRow('Contact Name', (deal.Contact_Name && deal.Contact_Name.name) || deal.Owner_1_Full_Name)}
-        ${fRow('Phone', formatPhone(deal.Business_Phone_Number))}
-        ${fRow('Email Address', deal.Email)}
-      </div>
-      <div class="section addr-edit">
-        <div class="section-label">Address (edit if different)</div>
-        <p class="hint" style="margin:0 0 10px">Pre-filled from the record's <b>physical</b> address in Zoho. If the driving record uses a different address, change it here — it goes on pages 1 and 2 of this PDF only. Zoho is not updated.</p>
-        <div class="addr-grid">
-          <label class="addr-field addr-street">Street<input type="text" id="addr-street" value="${esc(addr.street)}" autocomplete="off"></label>
-          <label class="addr-field addr-city">City<input type="text" id="addr-city" value="${esc(addr.city)}" autocomplete="off"></label>
-          <label class="addr-field addr-state">State<input type="text" id="addr-state" value="${esc(addr.state)}" autocomplete="off" placeholder="XX"></label>
-          <label class="addr-field addr-zip">Zip<input type="text" id="addr-zip" value="${esc(addr.zip)}" autocomplete="off"></label>
+
+      <label class="fld">Driver:
+        <select id="pick">
+          ${applicants.map((d, i) => `<option value="${i}"${i === idx ? ' selected' : ''}>${esc(d.name)}${d.badge ? ' (' + esc(d.badge) + ')' : ''}</option>`).join('')}
+          <option value="new"${idx < 0 ? ' selected' : ''}>Someone not on this deal</option>
+        </select>
+      </label>
+      <p class="hint" style="margin-top:6px">Switching drivers reloads every driver box. Nothing typed for the last driver is kept on this screen.</p>
+      <div id="signed-note"></div>
+
+      <div class="section-label sec">Driver</div>
+      <div class="grid">
+        ${inp('f-name', 'Full name', S.form.name, { cls: 'wide' })}
+        ${inp('f-dob', 'Date of birth', S.form.dob, { type: 'date' })}
+        ${inp('f-license', 'License number', S.form.license)}
+        <label class="fld">License state<select id="f-licenseState">${stateOptions(S.form.licenseState, 'Choose a state')}</select></label>
+        <div class="fld wide">Other license states, last 3 years
+          <div class="chips" id="chips"></div>
+          <select id="f-addState">${stateOptions('', 'Add a state')}</select>
         </div>
-        <div id="addr-reset-row" class="hint" style="display:${edited ? 'block' : 'none'}">Address differs from Zoho · <a href="#" id="addr-reset">Reset to Zoho's physical address</a></div>
+        ${inp('f-mobile', 'Mobile phone', S.form.mobile, { type: 'tel' })}
+        ${inp('f-email', 'Email', S.form.email, { type: 'email' })}
       </div>
-      <div class="warn-box" style="margin-top:8px">
-        ⚠ Signature lines and signature dates are left blank for the driver to sign in person. ${isDA ? 'Date of Birth is left blank for the driver to complete.' : 'Date of Birth is prefilled when on file in Zoho.'} Pages 3–4 (FCRA notices) are unchanged.
+      <div id="contact-note"></div>
+      <div id="other-note"></div>
+      <div class="section-label sub">Home address</div>
+      <div class="grid">
+        ${inp('f-street', 'Street', S.form.street, { cls: 'wide' })}
+        ${inp('f-city', 'City', S.form.city)}
+        <label class="fld">State<select id="f-state">${stateOptions(S.form.state, 'Choose a state')}</select></label>
+        ${inp('f-zip', 'Zip', S.form.zip)}
       </div>
-      <button class="btn btn-success" id="gb">⬇ Generate &amp; Download Driving Record Release</button>
+      <div id="address-note"></div>
+
+      <div class="section-label sec">Company</div>
+      <div class="grid">
+        ${inp('c-name', 'Company name', S.company.name, { cls: 'wide' })}
+        ${inp('c-contact', 'Company contact', S.company.contact)}
+        ${inp('c-phone', 'Company phone', S.company.phone, { type: 'tel' })}
+        ${inp('c-email', 'Company email', S.company.email, { cls: 'wide', type: 'email' })}
+      </div>
+
+      <div id="send-section" style="display:${S.canSend ? 'block' : 'none'}">
+        <div class="section-label sec">Send the link to</div>
+        <div class="grid">
+          ${inp('s-email', 'Email', S.sendTo.email, { type: 'email' })}
+          ${inp('s-mobile', 'Mobile for the text', S.sendTo.mobile, { type: 'tel' })}
+        </div>
+        <label class="check"><input type="checkbox" id="s-text"${S.sendTo.text ? ' checked' : ''}> Also send a text</label>
+        <p class="hint">Changing these does not change what prints on the form, and they are never saved to Zoho. Zoho Sign always sends an email. The text is an extra copy of the same link.</p>
+        <div id="save-box"></div>
+      </div>
+
+      <div class="section-label sec">Preview</div>
+      <iframe id="preview" title="Filled form preview"></iframe>
+      <p class="hint">${S.canSend
+        ? 'This is the form the driver will sign, with these values printed on it. Zoho Sign adds the signature and date boxes.'
+        : 'This is the form as it will download. The signature and date lines are left blank for the driver.'}</p>
+
+      <div id="problems"></div>
+      <div class="btn-row">
+        ${S.canSend ? `<button class="btn btn-success" id="send">Send to driver</button>` : ''}
+        <button class="btn ${S.canSend ? 'btn-outline' : 'btn-success'}" id="gb">Generate &amp; Download</button>
+      </div>
+      ${S.canSend ? `<p class="hint">Generate &amp; Download gives you the same form to print and sign on paper.</p>` : ''}
       <div id="ge" class="error-box" style="display:none"></div>
     </div>`;
-  document.getElementById('bb').onclick = () => multi ? renderApplicantPicker(deal, applicants) : renderSearch(null);
-  // Keep the in-memory override in sync while typing; show the reset link once it differs from Zoho.
-  const syncAddr = () => {
-    const cur  = readAddressInputs();
-    const same = JSON.stringify(cur) === JSON.stringify(original);
-    if (same) delete ADDRESS_EDITS[deal.id]; else ADDRESS_EDITS[deal.id] = cur;
-    document.getElementById('addr-reset-row').style.display = same ? 'none' : 'block';
+
+  const $ = id => document.getElementById(id);
+  const req = S.canSend ? requestFor(status, drv) : null;
+  if (req && req.status === 'signed') {
+    $('signed-note').innerHTML = `<div class="info-box">This driver signed on ${esc(usDate(req.completed) || usDate(req.sent))}.${req.url ? ` <a href="${esc(req.url)}" target="_blank" rel="noopener">Open signed copy</a>` : ''}</div>`;
+  }
+
+  function drawChips() {
+    $('chips').innerHTML = S.form.otherStates.map(s => `<span class="chip">${esc(s)}<a href="#" data-s="${esc(s)}" title="Remove">×</a></span>`).join('');
+    $('chips').querySelectorAll('a').forEach(a => a.onclick = e => {
+      e.preventDefault();
+      S.form.otherStates = S.form.otherStates.filter(s => s !== a.dataset.s);
+      drawChips(); refresh();
+    });
+  }
+  function drawNotes() {
+    $('address-note').innerHTML =
+      S.notes.address === 'owner' ? `<p class="note">Filled from the company's address because this person is the owner. Change it if they live somewhere else.</p>` :
+      S.notes.address === 'none'  ? `<p class="note">No home address on file for this driver. Type it here. <a href="#" id="usecompany">Use company address</a></p>` : '';
+    const link = $('usecompany');
+    if (link) link.onclick = e => {
+      e.preventDefault();
+      const c = companyAddress(deal);
+      S.form.street = c.street; S.form.city = c.city; S.form.state = c.state; S.form.zip = c.zip;
+      $('f-street').value = c.street; $('f-city').value = c.city; $('f-state').value = c.state; $('f-zip').value = c.zip;
+      refresh();
+    };
+    $('contact-note').innerHTML = S.notes.contact === 'owner'
+      ? `<p class="note">Filled from the company's phone and email because this person is the owner.</p>` : '';
+  }
+  function refresh() {
+    $('other-note').innerHTML = S.form.otherStates.length
+      ? `<p class="note">This driver also held a license in ${esc(S.form.otherStates.join(', '))}. Each state needs its own record.</p>` : '';
+    if (S.canSend) {
+      // The "save" checkbox, shown only when something differs from the driver's row in Zoho.
+      const changes = listChanges(S);
+      const def = changes.length > 0 && !changes.some(c => c.replaces);
+      const on  = S.save === null ? def : S.save;
+      $('save-box').innerHTML = changes.length ? `
+        <label class="check"><input type="checkbox" id="s-save"${on ? ' checked' : ''}> ${S.drv.typedIn ? 'Add this driver to the deal in Zoho' : 'Save changes to this driver in Zoho'}</label>
+        <div class="changes">${changes.map(c => `<div>${esc(c.label)}: ${esc(c.was || 'blank')}, becomes ${esc(c.now || 'blank')}</div>`).join('')}</div>` : '';
+      if ($('s-save')) $('s-save').onchange = () => { S.save = $('s-save').checked; };
+      S.saveNow = changes.length > 0 && on;
+      S.changes = changes;
+      const problems = findProblems(S);
+      $('problems').innerHTML = problems.length ? `<div class="warn-box">${problems.map(p => `<div>${esc(p)}</div>`).join('')}</div>` : '';
+      $('send').disabled = problems.length > 0;
+    }
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(drawPreview, 600);
+  }
+  async function drawPreview() {
+    if (!$('preview')) return;
+    try {
+      const bytes = await fillPDF(mapFields(S));
+      if (!$('preview')) return;
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      previewUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+      $('preview').src = previewUrl + '#toolbar=0&navpanes=0&view=FitH';
+    } catch (e) { /* the preview is a convenience; Generate & Download reports real errors */ }
+  }
+
+  // Typing updates S. The "send to" boxes follow the driver's email and mobile until staff change them.
+  const bind = (id, obj, key) => $(id).addEventListener('input', () => { obj[key] = $(id).value.trim(); follow(); refresh(); });
+  function follow() {
+    if (!S.canSend) return;
+    if (!S.sendTo.emailTouched)  { S.sendTo.email  = S.form.email;  $('s-email').value  = S.form.email; }
+    if (!S.sendTo.mobileTouched) { S.sendTo.mobile = S.form.mobile; $('s-mobile').value = S.form.mobile; }
+  }
+  [['f-name','name'],['f-dob','dob'],['f-license','license'],['f-licenseState','licenseState'],['f-mobile','mobile'],
+   ['f-email','email'],['f-street','street'],['f-city','city'],['f-state','state'],['f-zip','zip']].forEach(([id, k]) => bind(id, S.form, k));
+  [['c-name','name'],['c-contact','contact'],['c-phone','phone'],['c-email','email']].forEach(([id, k]) => bind(id, S.company, k));
+  $('f-addState').onchange = () => {
+    const s = $('f-addState').value;
+    if (s && !S.form.otherStates.includes(s) && s !== S.form.licenseState) S.form.otherStates.push(s);
+    $('f-addState').value = '';
+    drawChips(); refresh();
   };
-  ['addr-street', 'addr-city', 'addr-state', 'addr-zip'].forEach(id => document.getElementById(id).addEventListener('input', syncAddr));
-  document.getElementById('addr-reset').onclick = e => {
-    e.preventDefault();
-    document.getElementById('addr-street').value = original.street;
-    document.getElementById('addr-city').value   = original.city;
-    document.getElementById('addr-state').value  = original.state;
-    document.getElementById('addr-zip').value    = original.zip;
-    syncAddr();
+  if (S.canSend) {
+    $('s-email').addEventListener('input',  () => { S.sendTo.email  = $('s-email').value.trim();  S.sendTo.emailTouched  = true; refresh(); });
+    $('s-mobile').addEventListener('input', () => { S.sendTo.mobile = $('s-mobile').value.trim(); S.sendTo.mobileTouched = true; refresh(); });
+    $('s-text').onchange = () => { S.sendTo.text = $('s-text').checked; refresh(); };
+    $('send').onclick = async () => {
+      if (findProblems(S).length) { refresh(); return; }
+      // Look again for an open request, in case one went out since this page loaded.
+      $('send').disabled = true;
+      let latest = req;
+      try { CTX.status = await fetchMvrStatus(deal); latest = requestFor(CTX.status, drv); } catch (e) { /* the Worker checks again when sending */ }
+      if (!document.getElementById('send')) return;
+      $('send').disabled = false;
+      if (latest && latest.status === 'sent') renderSendAgain(S, latest); else renderConfirm(S);
+    };
+  }
+  $('pick').onchange = () => {
+    const v = $('pick').value;
+    renderReview(v === 'new' ? blankDriver() : applicants[+v]);
   };
-  document.getElementById('gb').onclick = async () => {
-    const btn = document.getElementById('gb');
+  $('bb').onclick = () => applicants.length > 1 ? renderPicker() : renderSearch(null);
+  $('gb').onclick = async () => {
+    const btn = $('gb');
     btn.disabled = true; btn.textContent = 'Generating PDF…';
     try {
-      syncAddr();
-      const useAddr = readAddressInputs();   // whatever is in the inputs at Generate time wins
-      const bytes = await fillPDF(PDF_URL, mapFields(deal, drv, useAddr));
-      downloadPDF(bytes, 'Driving_Record_Release', deal.Deal_Name, drv.Full_Name);
-      renderDone(deal, drv, applicants, useAddr);
-    } catch(e) {
-      const err = document.getElementById('ge');
-      err.style.display = 'block'; err.textContent = 'Error: ' + e.message;
-      btn.disabled = false; btn.textContent = '⬇ Generate & Download Driving Record Release';
+      const bytes = await fillPDF(mapFields(S));
+      downloadPDF(bytes, 'Driving_Record_Release', S.company.name, S.form.name);
+    } catch (e) {
+      $('ge').style.display = 'block'; $('ge').textContent = 'Error: ' + e.message;
     }
+    btn.disabled = false; btn.textContent = 'Generate & Download';
   };
+  drawChips(); drawNotes(); refresh();
+  window.scrollTo(0, 0);
 }
 
-function renderDone(deal, drv, applicants, addr) {
+// Warning before a second request to the same driver
+function renderSendAgain(S, req) {
   app.innerHTML = `
+    ${banner()}
+    <div class="card">
+      <div class="card-title">Already sent</div>
+      <p class="lead">A consent was sent to this driver on ${esc(usDate(req.sent))} and is not signed yet. Send another one?</p>
+      <div class="btn-row">
+        <button class="btn btn-primary" id="again">Send again</button>
+        <button class="btn btn-ghost" id="cancel">Cancel</button>
+      </div>
+    </div>`;
+  document.getElementById('again').onclick = () => { S.confirmResend = true; renderConfirm(S); };
+  document.getElementById('cancel').onclick = () => renderReview(S.drv, S);
+}
+
+const MAYBE_SENT = 'This may have gone out. Check Zoho Sign before you send again.';
+
+// SCREEN 3: confirm
+function renderConfirm(S) {
+  const frozen = JSON.parse(JSON.stringify({ form: S.form, company: S.company, sendTo: S.sendTo }));
+  const texting = frozen.sendTo.text;
+  app.innerHTML = `
+    ${banner()}
+    <div class="card">
+      <div class="card-title">Send this MVR consent?</div>
+      <div class="confirm-lines">
+        <div>To: <b>${esc(frozen.form.name)}</b></div>
+        <div>Email: <b>${esc(frozen.sendTo.email)}</b></div>
+        <div>Text: <b>${texting ? esc(formatPhone(frozen.sendTo.mobile)) : 'not sending a text'}</b></div>
+        <div>For: <b>${esc(frozen.company.name)}</b></div>
+      </div>
+      <p class="lead">The driver gets a link from Zoho Sign and signs on their phone. ${CTX.status.follow_up ? 'Val is told when it is signed.' : 'Reminders and the alert to Val are not switched on yet, so check this deal to see when it is signed.'}</p>
+      <div class="btn-row">
+        <button class="btn btn-success" id="now">Send now</button>
+        <button class="btn btn-ghost" id="back">Go back</button>
+      </div>
+      <div id="err"></div>
+    </div>`;
+  const $ = id => document.getElementById(id);
+  $('back').onclick = () => renderReview(S.drv, S);
+  const send = async () => {
+    $('now').disabled = true; $('back').disabled = true; $('now').textContent = 'Sending…';
+    $('err').innerHTML = '';
+    let bytes;
+    try { bytes = await fillPDF(mapFields(frozen)); }
+    catch (e) { fail(`Could not build the form. Nothing was sent. ${e.message}`); return; }
+    const payload = {
+      deal_id: CTX.deal.id,
+      row_id:  S.drv.rowId,
+      role:    S.drv.role,
+      driver:  Object.assign({}, frozen.form, { dob: isoDate(frozen.form.dob), mobile: phoneDigits(frozen.form.mobile) }),
+      company: frozen.company,
+      send_to: { email: frozen.sendTo.email, mobile: phoneDigits(frozen.sendTo.mobile), text: texting },
+      save:    S.saveNow ? S.changes.map(c => c.key) : [],
+      confirm_resend: S.confirmResend === true
+    };
+    let res;
+    try {
+      res = await fetch(`${WORKER}?action=mvr_send`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(payload) });
+    } catch (e) {
+      // No answer at all once the send call had started. We cannot know whether it went out,
+      // so the page never says "Nothing was sent" here and does not offer to try again.
+      fail(MAYBE_SENT, true);
+      return;
+    }
+    let data = null;
+    try { data = await res.json(); } catch (e) {}
+    if (!data) {
+      // The company sign-in page answered instead of the Worker, so the request never reached it.
+      if (res.status === 401 || res.status === 403 || res.redirected) { renderSignIn(() => renderConfirm(S)); return; }
+      fail(MAYBE_SENT, true); return;
+    }
+    if (data.error) {
+      if (data.stage === 'open_request') { renderSendAgain(S, { sent: (data.error.match(/\d{4}-\d\d-\d\d/) || [''])[0] }); return; }
+      // Only say "Nothing was sent" when the Worker says so in as many words.
+      if (data.nothing_sent !== true) { fail(/may have gone out/.test(data.error) ? data.error : `${data.error} ${MAYBE_SENT}`, true); return; }
+      fail(data.stage === 'zoho_sign'
+        ? `Zoho Sign did not accept this request. Nothing was sent. ${data.error}`
+        : `Nothing was sent. ${data.error}`);
+      return;
+    }
+    renderSent(S, frozen, data, bytes);
+  };
+  function fail(msg, noRetry) {
+    $('err').innerHTML = `<div class="error-box">${esc(msg)}</div>`;
+    $('back').disabled = false;
+    $('now').textContent = noRetry ? 'Send now' : 'Try again';
+    $('now').disabled = !!noRetry;
+    $('now').style.display = noRetry ? 'none' : '';
+  }
+  $('now').onclick = send;
+  window.scrollTo(0, 0);
+}
+
+// SCREEN 4: sent
+function copyMessage(frozen) {
+  const a = CTX.status.agent || {};
+  const who = a.first_name ? `this is ${a.first_name} at Truckers Authority` : 'this is Truckers Authority';
+  const call = a.phone ? ` Can't find it? Call or text me at ${formatPhone(a.phone)}.` : '';
+  return `Hi ${firstName(frozen.form.name)}, ${who}. I just sent the driving record consent for ${frozen.company.name}. Look for the email or text from Zoho Sign and tap Review and Sign.${call}`;
+}
+function renderSent(S, frozen, data, bytes) {
+  const many = CTX.applicants.length > 1;
+  const emailed = data.emailed_to || frozen.sendTo.email;
+  const texted  = data.texted_to ? formatPhone(data.texted_to) : '';
+  const lines = [];
+  lines.push(`Email sent to ${esc(emailed)}.${texted ? ` Text sent to ${esc(texted)}.` : ''}`);
+  if (data.test_mode) lines.push(`Test mode: the link went to Oscar. Nothing went to ${esc(frozen.sendTo.email)}.`);
+  if (frozen.sendTo.text && !texted) lines.push(`<span class="bad">The email went out, but the text did not. ${esc(data.text_error || 'Zoho Sign is out of text credits.')}</span>`);
+  if (data.link_error) lines.push(`<span class="bad">${esc(data.link_error)}</span>`);
+  lines.push(CTX.status.follow_up
+    ? 'Reminders go out in 1 hour, in 4 hours and tomorrow morning if it is not signed. Val gets the signed copy as soon as the driver signs.'
+    : 'Reminders and the alert to Val are not switched on yet. Open this deal again to see when it is signed.');
+  app.innerHTML = `
+    ${banner()}
     <div class="card">
       <div class="success-box">
         <div class="check-circle">✓</div>
-        <h2 style="font-size:20px;font-weight:600;margin-bottom:6px">Driving Record Release Downloaded!</h2>
-        <p style="color:#64748b;font-size:14px;margin-bottom:24px">${esc(deal.Deal_Name || '')} — ${esc(drv.Full_Name || '')}</p>
-        ${applicants && applicants.length > 1 ? `<button class="btn btn-primary" id="db" style="margin-right:8px">Pick Another Applicant</button>` : ''}
-        <button class="btn btn-ghost" id="ab" style="margin-right:8px">Search Another Deal</button>
-        <button class="btn btn-ghost" id="rb">Re-download PDF</button>
+        <h2 style="font-size:20px;font-weight:600;margin-bottom:10px">Sent to ${esc(frozen.form.name)}</h2>
+        ${lines.map(l => `<p class="lead">${l}</p>`).join('')}
+        <div id="saved"></div>
+        <div class="btn-row center">
+          <button class="btn btn-primary" id="copy">Copy message</button>
+        </div>
+        <div class="btn-row center">
+          ${many ? `<button class="btn btn-ghost" id="another">Send to another driver</button>` : ''}
+          <button class="btn btn-ghost" id="dl">Generate &amp; Download</button>
+          <button class="btn btn-ghost" id="search">Search another deal</button>
+        </div>
       </div>
     </div>`;
-  if (applicants && applicants.length > 1) document.getElementById('db').onclick = () => renderApplicantPicker(deal, applicants);
-  document.getElementById('ab').onclick = () => renderSearch(null);
-  document.getElementById('rb').onclick = async () => {
-    try { downloadPDF(await fillPDF(PDF_URL, mapFields(deal, drv, addr)), 'Driving_Record_Release', deal.Deal_Name, drv.Full_Name); }
-    catch(e) { alert('Error: ' + e.message); }
+  const $ = id => document.getElementById(id);
+  function drawSaved(d) {
+    if (d.save_error) {
+      $('saved').innerHTML = `<p class="lead bad">Sent, but the changes were not saved to Zoho. ${esc(d.save_error)}</p><button class="btn btn-ghost" id="saveagain">Save again</button>`;
+      $('saveagain').onclick = async () => {
+        $('saveagain').disabled = true;
+        try {
+          const r = await callWorker(`${WORKER}?action=mvr_save`, {
+            deal_id: CTX.deal.id, row_id: S.drv.rowId, save: S.changes.map(c => c.key),
+            driver: Object.assign({}, frozen.form, { dob: isoDate(frozen.form.dob), mobile: phoneDigits(frozen.form.mobile) })
+          });
+          drawSaved({ saved: r.saved || S.changes.map(c => c.label) });
+        } catch (e) {
+          drawSaved({ save_error: e instanceof AuthRequiredError ? 'Sign in again, then click Save again.' : e.message });
+        }
+      };
+    } else if (Array.isArray(d.saved) && d.saved.length) {
+      $('saved').innerHTML = `<p class="lead">Saved to this driver in Zoho: ${esc(d.saved.join(', '))}.</p>`;
+    } else $('saved').innerHTML = '';
+  }
+  drawSaved(data);
+  $('copy').onclick = async () => {
+    const text = copyMessage(frozen);
+    try { await navigator.clipboard.writeText(text); }
+    catch (e) {
+      const ta = document.createElement('textarea');
+      ta.value = text; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); } catch (e2) {}
+      ta.remove();
+    }
+    $('copy').textContent = 'Copied';
   };
+  $('dl').onclick = () => downloadPDF(bytes, 'Driving_Record_Release', frozen.company.name, frozen.form.name);
+  $('search').onclick = () => renderSearch(null);
+  if (many) $('another').onclick = () => openRecord(CTX.deal.id, false);   // reloads the deal so the new status shows
+  window.scrollTo(0, 0);
 }
 
-// ─── Boot: handle deep-links from the "Generate Form" button ──────────────────
+// ─── Boot: deep links from the Zoho buttons ──────────────────────────────────
 //   ?id=DEAL_ID                → Deals path (default)
-//   ?id=DA_RECORD_ID&module=da → Drug & Alcohol path
-(async function boot() {
+//   ?id=DA_RECORD_ID&module=da → Drug & Alcohol path (fill and download only)
+(function boot() {
   const params = new URLSearchParams(window.location.search);
   const id     = params.get('id');
   const isDA   = (params.get('module') || '').toLowerCase() === 'da';
   if (!id) { renderSearch(null); return; }
-
-  const msg  = isDA ? 'Loading record from Zoho CRM…' : 'Loading deal from Zoho CRM…';
-  const load = isDA
-    ? async () => onDealLoaded(await loadDARecord(id))
-    : async () => onDealLoaded(await fetchDeal(id));
-
-  renderLoading(msg);
-  try { await load(); }
-  catch(e) {
-    if (e instanceof AuthRequiredError) {
-      renderSignIn(async () => {
-        renderLoading(msg);
-        try { await load(); }
-        catch(err) { renderSearch('Could not load record: ' + err.message); }
-      });
-    } else {
-      renderSearch('Could not load record: ' + e.message);
-    }
-  }
+  openRecord(id, isDA);
 })();
 </script>
 </body>
