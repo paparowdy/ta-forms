@@ -154,6 +154,10 @@ const FIELD_LAYOUT = {
 // Signature lines and their dates are left blank. On paper the driver fills them in.
 // When sent for signature, the Worker places the signature and date boxes on them.
 
+// Owner_Driver values that mean the person owns or runs the company. "Driver" is a hired driver.
+// Blank or anything else is treated as neither: no company details are filled in for them.
+const OWNER_ROLES = ['Owner', 'Member', 'President', 'Vice President', 'Manager', 'Partner'];
+
 // States that need their own form, which is not built yet. Sending is blocked for these.
 const OWN_FORM_STATES = ['Pennsylvania', 'Washington'];
 
@@ -427,7 +431,7 @@ function companyDefaults(deal) {
 // Only an owner with nothing on file is given the company's address, phone and email.
 // Any other driver starts blank, so one person's details never land on another's form.
 function startingForm(deal, drv) {
-  const isOwner = drv.role === 'Owner';
+  const isOwner = OWNER_ROLES.includes(drv.role);
   const f = {
     name: drv.name, dob: drv.dob, license: drv.license, licenseState: drv.licenseState,
     otherStates: drv.otherStates.slice(),
@@ -719,6 +723,7 @@ function renderReview(drv, keep) {
     save: null,            // null = follow the default; true or false once staff tick the box
     canSend: status.send_enabled
   };
+  S.confirmResend = false;   // set only by "Send again", for that one send
   const idx = applicants.indexOf(drv);
   const inp = (id, label, value, extra) =>
     `<label class="fld ${extra && extra.cls || ''}">${esc(label)}<input type="${extra && extra.type || 'text'}" id="${id}" value="${esc(value)}" autocomplete="off"${extra && extra.attrs || ''}></label>`;
@@ -878,9 +883,15 @@ function renderReview(drv, keep) {
     $('s-email').addEventListener('input',  () => { S.sendTo.email  = $('s-email').value.trim();  S.sendTo.emailTouched  = true; refresh(); });
     $('s-mobile').addEventListener('input', () => { S.sendTo.mobile = $('s-mobile').value.trim(); S.sendTo.mobileTouched = true; refresh(); });
     $('s-text').onchange = () => { S.sendTo.text = $('s-text').checked; refresh(); };
-    $('send').onclick = () => {
+    $('send').onclick = async () => {
       if (findProblems(S).length) { refresh(); return; }
-      if (req && req.status === 'sent') renderSendAgain(S, req); else renderConfirm(S);
+      // Look again for an open request, in case one went out since this page loaded.
+      $('send').disabled = true;
+      let latest = req;
+      try { CTX.status = await fetchMvrStatus(deal); latest = requestFor(CTX.status, drv); } catch (e) { /* the Worker checks again when sending */ }
+      if (!document.getElementById('send')) return;
+      $('send').disabled = false;
+      if (latest && latest.status === 'sent') renderSendAgain(S, latest); else renderConfirm(S);
     };
   }
   $('pick').onchange = () => {
@@ -915,9 +926,11 @@ function renderSendAgain(S, req) {
         <button class="btn btn-ghost" id="cancel">Cancel</button>
       </div>
     </div>`;
-  document.getElementById('again').onclick = () => renderConfirm(S);
+  document.getElementById('again').onclick = () => { S.confirmResend = true; renderConfirm(S); };
   document.getElementById('cancel').onclick = () => renderReview(S.drv, S);
 }
+
+const MAYBE_SENT = 'This may have gone out. Check Zoho Sign before you send again.';
 
 // SCREEN 3: confirm
 function renderConfirm(S) {
@@ -955,24 +968,29 @@ function renderConfirm(S) {
       driver:  Object.assign({}, frozen.form, { dob: isoDate(frozen.form.dob), mobile: phoneDigits(frozen.form.mobile) }),
       company: frozen.company,
       send_to: { email: frozen.sendTo.email, mobile: phoneDigits(frozen.sendTo.mobile), text: texting },
-      save:    S.saveNow ? S.changes.map(c => c.key) : []
+      save:    S.saveNow ? S.changes.map(c => c.key) : [],
+      confirm_resend: S.confirmResend === true
     };
     let res;
     try {
       res = await fetch(`${WORKER}?action=mvr_send`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(payload) });
     } catch (e) {
-      // No answer at all. Either the sign-in lapsed (nothing was sent) or the connection dropped.
-      if (!(await isSignedIn())) { renderSignIn(() => renderConfirm(S)); return; }
-      fail("The page lost its connection while sending. Check the deal's ZohoSign Documents list before you send again.", true);
+      // No answer at all once the send call had started. We cannot know whether it went out,
+      // so the page never says "Nothing was sent" here and does not offer to try again.
+      fail(MAYBE_SENT, true);
       return;
     }
     let data = null;
     try { data = await res.json(); } catch (e) {}
     if (!data) {
+      // The company sign-in page answered instead of the Worker, so the request never reached it.
       if (res.status === 401 || res.status === 403 || res.redirected) { renderSignIn(() => renderConfirm(S)); return; }
-      fail(`Nothing was sent. The Worker returned ${res.status}.`); return;
+      fail(MAYBE_SENT, true); return;
     }
     if (data.error) {
+      if (data.stage === 'open_request') { renderSendAgain(S, { sent: (data.error.match(/\d{4}-\d\d-\d\d/) || [''])[0] }); return; }
+      // Only say "Nothing was sent" when the Worker says so in as many words.
+      if (data.nothing_sent !== true) { fail(/may have gone out/.test(data.error) ? data.error : `${data.error} ${MAYBE_SENT}`, true); return; }
       fail(data.stage === 'zoho_sign'
         ? `Zoho Sign did not accept this request. Nothing was sent. ${data.error}`
         : `Nothing was sent. ${data.error}`);
@@ -983,8 +1001,9 @@ function renderConfirm(S) {
   function fail(msg, noRetry) {
     $('err').innerHTML = `<div class="error-box">${esc(msg)}</div>`;
     $('back').disabled = false;
-    $('now').textContent = 'Try again';
+    $('now').textContent = noRetry ? 'Send now' : 'Try again';
     $('now').disabled = !!noRetry;
+    $('now').style.display = noRetry ? 'none' : '';
   }
   $('now').onclick = send;
   window.scrollTo(0, 0);
